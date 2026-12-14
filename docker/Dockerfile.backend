@@ -1,0 +1,36 @@
+# ============================================================================
+#  ZAI Agent Backend — Spring Boot JAR 运行
+#
+#  要求:
+#    - 后端项目已 `mvn clean package -DskipTests` 产出可执行 JAR
+#    - JAR 包路径 / build/libs/zai-agent-xxx.jar 按实际调整
+#    - 基于 Spring Boot 3.x + JDK 17
+# ============================================================================
+
+# 运行阶段只需要 JRE，体积小
+FROM eclipse-temurin:17-jre-alpine
+
+WORKDIR /app
+
+# 创建非 root 用户运行，安全一点
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+
+# 把 JAR 包扔进来
+# —— 构建时通过 --build-arg JAR_FILE=target/zai-agent-1.0.0.jar 指定
+ARG JAR_FILE=target/zai-agent-*.jar
+COPY ${JAR_FILE} app.jar
+
+RUN chown -R appuser:appgroup /app
+USER appuser
+
+EXPOSE 8123
+
+# Spring Boot 应用参数（可通过 docker run -e 覆盖）
+ENV JAVA_OPTS="-Xms256m -Xmx1024m" \
+    SPRING_PROFILES_ACTIVE=prod
+
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
+  CMD wget -qO- http://localhost:8123/api/actuator/health || exit 1
+# 如果你后端没开 actuator，把上面改成: CMD wget -qO- http://localhost:8123/ || exit 1
+
+ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -Dspring.profiles.active=$SPRING_PROFILES_ACTIVE -jar app.jar"]

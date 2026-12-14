@@ -1,0 +1,92 @@
+# ============================================================================
+#  ZAI Agent 前后端一键启动
+#
+#  使用方法:
+#    1. 后端项目先执行: mvn clean package -DskipTests
+#       把产出的 target/zai-agent-xxx.jar 拷到后端项目根目录
+#       (或直接在 docker-compose.yml 的 build.context 里改路径)
+#    2. 前端项目根目录执行:
+#       docker compose up -d --build
+#    3. 浏览器打开: http://localhost
+# ============================================================================
+
+name: zai-agent
+
+services:
+  # ---------- 后端 ----------
+  backend:
+    build:
+      # 后端项目根目录（假设与前端同级；不同级请改 path）
+      context: ../ZAI-agent-backend
+      dockerfile: docker/Dockerfile.backend
+      args:
+        # 如果 JAR 名不一样，改这里；或者后端 pom.xml 里设 finalName
+        JAR_FILE: target/zai-agent-1.0.0.jar
+    image: zai-backend:latest
+    container_name: zai-backend
+    restart: unless-stopped
+    environment:
+      - JAVA_OPTS=-Xms256m -Xmx1024m
+      - SPRING_PROFILES_ACTIVE=prod
+      # 如果后端需要连 MySQL / Redis，把 host 换成下面服务名
+      # - SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/zai_agent
+      # - SPRING_DATASOURCE_USERNAME=root
+      # - SPRING_DATASOURCE_PASSWORD=root
+    # 如果后端依赖 MySQL/Redis，取消下面注释
+    # depends_on:
+    #   - mysql
+    #   - redis
+    ports:
+      - "8123:8123"
+    volumes:
+      # 把后端上传/下载目录映射到宿主机，容器重启不丢
+      - ./data/backend/tmp:/app/tmp
+    networks:
+      - zai-net
+
+  # ---------- 前端 ----------
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: zai-frontend:latest
+    container_name: zai-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      # 反代目标 — 用 docker-compose 服务名解析，不能写 localhost
+      - BACKEND_URL=http://zai-backend:8123
+    ports:
+      - "80:80"
+    networks:
+      - zai-net
+
+  # ---------- MySQL（可选） ----------
+  # mysql:
+  #   image: mysql:8.0
+  #   container_name: zai-mysql
+  #   restart: unless-stopped
+  #   environment:
+  #     MYSQL_ROOT_PASSWORD: root
+  #     MYSQL_DATABASE: zai_agent
+  #   ports:
+  #     - "3306:3306"
+  #   volumes:
+  #     - ./data/mysql:/var/lib/mysql
+  #   networks:
+  #     - zai-net
+
+  # ---------- Redis（可选） ----------
+  # redis:
+  #   image: redis:7-alpine
+  #   container_name: zai-redis
+  #   restart: unless-stopped
+  #   ports:
+  #     - "6379:6379"
+  #   networks:
+  #     - zai-net
+
+networks:
+  zai-net:
+    driver: bridge
